@@ -12,11 +12,13 @@ python -m pip install -r requirements.txt
 
 The bundled datasets are email-Enron, email-Eu, contact-high-school,
 contact-primary-school, tags-ask-ubuntu, tags-math-sx, NDC-substances,
-and threads-math-sx.
+and threads-math-sx. Dual-Mapping and MLSHoL both require a historical (H)
+branch. For NDC-substances and threads-math-sx, this branch uses the two
+HistoryNet outputs. The corresponding Table 3 results came from the earlier
+native models.
 
 ```sh
 python run.py --dataset email-Enron --model both --device auto --output outputs/enron
-python run.py --dataset email-Enron --mode structure_only --model both --device auto --output outputs/enron_structure
 python run.py --help
 ```
 

@@ -61,9 +61,7 @@
   "timestamp_boundary": "original_frozen_event_cuts",
   "mls_observed_2_skeleton": true,
   "mls_expand_cliques": false,
-  "use_history": true,
   "pipeline": "component_joint",
-  "default_scheme": "component_joint",
   "component_generator": "contact-primary-school",
   "component_joint": {
     "dimensions": 3,

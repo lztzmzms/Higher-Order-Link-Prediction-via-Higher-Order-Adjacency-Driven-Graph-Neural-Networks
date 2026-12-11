@@ -71,8 +71,6 @@
     "width": 128,
     "weight_power": 0.5
   },
-  "use_history": true,
-  "default_scheme": "component_joint",
   "component_generator": "tags-math-sx",
   "component_joint": {
     "dimensions": 2,

@@ -61,9 +61,7 @@
   "timestamp_boundary": "original_frozen_event_cuts_empty_positions_retained",
   "mls_observed_2_skeleton": false,
   "mls_expand_cliques": true,
-  "use_history": true,
   "pipeline": "component_joint",
-  "default_scheme": "component_joint",
   "component_generator": "tags-ask-ubuntu",
   "component_joint": {
     "dimensions": 5,

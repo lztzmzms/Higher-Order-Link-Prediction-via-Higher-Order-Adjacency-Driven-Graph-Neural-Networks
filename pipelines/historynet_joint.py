@@ -58,7 +58,7 @@ class ReorderedComplexes:
     def __len__(self):
         return len(self.order)
 
-def load_roles(ds,model,device,dest,components=None):
+def load_roles(ds,model,device,dest,components):
     blocks={}
     for role in ('fit','target'):
         with np.load(dest/f'{role}.npz') as a:
@@ -195,27 +195,23 @@ class HistoryNetTransferGenerator(ComponentGenerator):
 
 
 def run(args, cfg):
-    mode = args.mode or 'component_joint'
-    if mode not in ('component_joint', 'structure_only'):
-        raise ValueError('Unsupported prediction mode')
+    from historical_components.generators import create_generator
+
     torch.set_num_threads(1)
     network.DEVICE = torch.device(args.device)
     args.output.mkdir(parents=True, exist_ok=False)
-    write(args.output/'config.json', dict(cfg, requested_mode=mode))
+    write(args.output/'config.json', dict(cfg, requested_mode='component_joint'))
     prepared = args.output/'prepared'
     prepare(args.dataset, prepared)
-    components = None
-    if mode == 'component_joint':
-        from historical_components.generators import create_generator
-        generator = create_generator(cfg['component_generator'], cfg['component_generator_config'])
-        generator.generate_prepared(prepared, args.output/'components')
-        with np.load(args.output/'components'/'scaled.npz', allow_pickle=False) as values:
-            components = {role: values[role].copy() for role in ('fit', 'target')}
+    generator = create_generator(cfg['component_generator'], cfg['component_generator_config'])
+    generator.generate_prepared(prepared, args.output/'components')
+    with np.load(args.output/'components'/'scaled.npz', allow_pickle=False) as values:
+        components = {role: values[role].copy() for role in ('fit', 'target')}
     report = []
     for model in args.models:
         roles, labels = load_roles(args.dataset, model, network.DEVICE, prepared, components)
         for seed in ([args.seed] if args.seed is not None else cfg['models'][model]['seeds']):
-            net, score = fit_model(model, roles, labels, cfg['models'][model], seed, mode, args.device)
+            net, score = fit_model(model, roles, labels, cfg['models'][model], seed, device=args.device)
             with np.load(unpack(args.dataset)/'selected_sample.npz', allow_pickle=False) as selected:
                 ids, q, y = selected['base_indices'], selected['q'], selected['y']
                 np.testing.assert_array_equal(roles['target']['q'][ids], q)
@@ -226,7 +222,7 @@ def run(args, cfg):
                                 probabilities=torch.sigmoid(torch.from_numpy(score)).numpy(), predictions=score)
             torch.save(net.state_dict(), args.output/f'{model}_{seed}.pt')
             write(args.output/f'{model}_{seed}_training.json', net.training_history)
-            row = dict(dataset=args.dataset, model=model, seed=seed, mode=mode, **evaluate(y, score))
+            row = dict(dataset=args.dataset, model=model, seed=seed, mode='component_joint', **evaluate(y, score))
             report.append(row)
             print(json.dumps(row), flush=True)
     write(args.output/'metrics.json', report)

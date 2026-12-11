@@ -87,14 +87,4 @@ class Network(StructuralEncoder):
         structure = self.structure_embedding(role, ids).double()
         return self.head(history, structure)
 
-class StructureNetwork(StructuralEncoder):
-    pass
-    def __init__(self, model, fit, cfg):
-        super().__init__(model, fit, cfg)
-        self.head = nn.Sequential(nn.Linear(self.hidden, self.hidden), nn.SiLU(), nn.Linear(self.hidden, 1)).double().to(DEVICE)
-        self.control = 'structure'
-
-    def forward(self, role, ids):
-        return self.head(self.structure_embedding(role, ids).double()).flatten()
-
 JointPredictionModel = Network

@@ -217,7 +217,8 @@ def environment():
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Sequential, resumable eight-dataset component-joint experiments')
+    parser = argparse.ArgumentParser(description='Sequential, resumable eight-dataset component-joint experiments',
+                                     allow_abbrev=False)
     parser.add_argument('--datasets', nargs='+', choices=DATASETS, default=list(DATASETS))
     parser.add_argument('--model', choices=tuple(MODELS), default='both')
     parser.add_argument('--runs', type=positive, default=10, help='Independent downstream model seeds per dataset')
@@ -275,7 +276,7 @@ def main(argv=None):
             directory = job/f'attempt_{attempt:04d}'
             log = job/f'attempt_{attempt:04d}.log'
             command = [sys.executable, '-u', str(ROOT/'run.py'), '--dataset', dataset,
-                       '--model', args.model, '--mode', 'component_joint', '--seed', str(seed),
+                       '--model', args.model, '--seed', str(seed),
                        '--device', args.device, '--output', str(directory)]
             if args.epochs is not None:
                 command += ['--epochs', str(args.epochs)]

@@ -1,9 +1,7 @@
 {
   "dataset": "threads-math-sx",
   "pipeline": "historynet_joint",
-  "default_scheme": "component_joint",
   "mechanism": "component_joint",
-  "use_history": true,
   "seeds": [
     206,
     207,

@@ -55,11 +55,13 @@ def run(args):
     cfg = json.loads(args.config.read_text(encoding='utf-8'))
     if cfg.get('K') != 2:
         raise ValueError('This preserved structural implementation supports K=2 (three nodes)')
-    mode = args.mode or cfg.get('mode', 'structure_only')
-    if mode == 'component_joint' and not cfg.get('component_generator'):
-        raise ValueError('New component_joint datasets require an explicit component generator recipe')
-    if mode == 'component_joint' and ':' not in cfg['component_generator']:
-        raise ValueError('The six registered recipes preserve their original cohorts. New datasets need module:Generator')
+    if cfg.get('mode', 'component_joint') != 'component_joint' or getattr(args, 'mode', None) not in (None, 'component_joint'):
+        raise ValueError('New datasets require H and the component_joint prediction mode')
+    if cfg.get('use_history', True) is not True:
+        raise ValueError('New datasets require H: use_history must be true')
+    generator_name = cfg.get('component_generator')
+    if not isinstance(generator_name, str) or generator_name.count(':') != 1 or not all(generator_name.split(':')):
+        raise ValueError('New datasets require a historical component_generator in module:Generator format')
     seed = args.seed if args.seed is not None else cfg.get('seed', 9101)
     seed_everything(seed)
     network.DEVICE = torch.device(args.device)
@@ -79,40 +81,37 @@ def run(args):
         validate_candidates(prefixes[role], q[role])
         if not len(q[role]):
             raise ValueError(f'No open-triangle candidates at {role} origin')
+    from historical_components.encoders import ComponentPreprocessor
+    from historical_components.generators import create_generator
+    from historical_components.interfaces import CandidateContext
+    generator = create_generator(generator_name, cfg.get('component_generator_config', {}))
+    batches = {}
+    for role, boundary in (('fit', fit), ('target', cut)):
+        windows = cfg.get('history_windows', [])
+        permitted = [dict(cut=sum(r[0] < c for r in prefixes[role]),
+                          label_end=sum(r[0] < e for r in prefixes[role]),
+                          timestamp_cut=c, timestamp_label_end=e)
+                     for c, e in windows if start < c < e <= boundary]
+        context = CandidateContext(dataset=cfg.get('dataset', 'custom'), prefix_events=prefixes[role],
+            candidates=q[role], prediction_cut=len(prefixes[role]), completed_windows=permitted,
+            recipe=dict(cfg.get('component_generator_config', {}),
+                        observation_start=start, timestamp_cut=boundary), role=role)
+        batch = generator.generate_for_context(context)
+        np.testing.assert_array_equal(batch.q, q[role])
+        batches[role] = batch
+    names = list(batches['fit'].names)
+    if names != list(batches['target'].names):
+        raise ValueError('Component names/order must match across prediction origins')
+    processor = ComponentPreprocessor(names).fit(batches['fit'].values)
+    if list(batches['fit'].mask_indices) != processor.mask_indices or list(batches['target'].mask_indices) != processor.mask_indices:
+        raise ValueError('Component activity mask names/indices must agree at both origins')
+    components = {r: processor.transform(batches[r].values) for r in q}
+    masks = batches['fit'].mask_indices
     args.output.mkdir(parents=True, exist_ok=False)
-    components, masks = None, ()
-    if mode == 'component_joint':
-        from historical_components.encoders import ComponentPreprocessor
-
-        from historical_components.generators import create_generator
-        generator = create_generator(cfg['component_generator'], cfg.get('component_generator_config', {}))
-        batches = {}
-        from historical_components.interfaces import CandidateContext
-        for role, boundary in (('fit', fit), ('target', cut)):
-            windows = cfg.get('history_windows', [])
-            permitted = [dict(cut=sum(r[0] < c for r in prefixes[role]),
-                              label_end=sum(r[0] < e for r in prefixes[role]),
-                              timestamp_cut=c, timestamp_label_end=e)
-                         for c, e in windows if start < c < e <= boundary]
-            context = CandidateContext(dataset=cfg.get('dataset', 'custom'), prefix_events=prefixes[role],
-                candidates=q[role], prediction_cut=len(prefixes[role]), completed_windows=permitted,
-                recipe=dict(cfg.get('component_generator_config', {}),
-                            observation_start=start, timestamp_cut=boundary), role=role)
-            batch = generator.generate_for_context(context)
-            np.testing.assert_array_equal(batch.q, q[role])
-            batches[role] = batch
-        names = list(batches['fit'].names)
-        if names != list(batches['target'].names):
-            raise ValueError('Component names/order must match across prediction origins')
-        processor = ComponentPreprocessor(names).fit(batches['fit'].values)
-        if list(batches['fit'].mask_indices) != processor.mask_indices or list(batches['target'].mask_indices) != processor.mask_indices:
-            raise ValueError('Component activity mask names/indices must agree at both origins')
-        components = {r: processor.transform(batches[r].values) for r in q}
-        masks = batches['fit'].mask_indices
-        for role in q:
-            np.savez_compressed(args.output/f'{role}_components.npz', q=q[role],
-                                components=batches[role].values, names=np.asarray(names))
-        write_json(args.output/'component_preprocessing.json', processor.state_dict())
+    for role in q:
+        np.savez_compressed(args.output/f'{role}_components.npz', q=q[role],
+                            components=batches[role].values, names=np.asarray(names))
+    write_json(args.output/'component_preprocessing.json', processor.state_dict())
     blocks, complexes = {}, {}
     for role in q:
         blocks[role], complexes[role] = structures(prefixes[role], q[role], cfg, seed,
@@ -133,10 +132,10 @@ def run(args):
         mc = cfg.get('models', {}).get(model, cfg.get('model'))
         if mc is None:
             raise ValueError(f'Missing model configuration: {model}')
-        net, score = fit_model(model, roles, train_y, mc, seed, mode, args.device)
+        net, score = fit_model(model, roles, train_y, mc, seed, device=args.device)
         payload = dict(q=q['target'], logits=score, predictions=score,
                        probabilities=torch.sigmoid(torch.from_numpy(score)).numpy())
-        row = dict(model=model, mode=mode, seed=seed, candidates=len(score))
+        row = dict(model=model, mode='component_joint', seed=seed, candidates=len(score))
         if cfg.get('future_labels_available', False):
             if cfg.get('observed_until', float('-inf')) < end:
                 raise ValueError('A complete future observation horizon is required for metrics')
@@ -149,5 +148,5 @@ def run(args):
         report.append(row)
     write_json(args.output/'metrics.json', report)
     write_json(args.output/'node_ids.json', node_ids)
-    write_json(args.output/'config.json', dict(cfg, requested_mode=mode))
+    write_json(args.output/'config.json', dict(cfg, requested_mode='component_joint'))
     print(json.dumps(report), flush=True)

@@ -34,64 +34,42 @@ def existing(args):
     if cfg.get('pipeline') == 'historynet_joint':
         from pipelines.historynet_joint import run
         return run(args, cfg)
-    mode = args.mode or ('structure_only' if cfg.get('pipeline') == 'native' else 'component_joint')
-    if cfg.get('pipeline') == 'native' and mode != 'structure_only':
-        raise ValueError('This original dataset uses no historical predictor; choose structure_only')
+    if cfg.get('pipeline') != 'component_joint':
+        raise ValueError('Bundled datasets require a historical component pipeline')
+    if cfg.get('component_generator_config', {}).get('recipe_policy', 'frozen_fit') != 'frozen_fit':
+        raise ValueError('Formal component_joint requires frozen_fit; original_stage is for separate H audit')
     args.output.mkdir(parents=True, exist_ok=False)
-    write_json(args.output/'config.json', dict(cfg, requested_mode=mode))
+    write_json(args.output/'config.json', dict(cfg, requested_mode='component_joint'))
     report = []
 
-    if cfg.get('pipeline') == 'native':
-        from pipelines.inputs import native_check
-        from pipelines.dispatch import run_model
-        from evaluate import evaluate
-        folder = native_check(args.dataset)
-        with np.load(folder/'selected_sample.npz', allow_pickle=False) as z:
-            q = z['q'].copy()
-        for model in args.models:
-            for seed in ([args.seed] if args.seed is not None else cfg['models'][model]['seeds']):
-                y, score = run_model(args.dataset, model, seed, args.device)
-                if len(score) != len(q):
-                    raise ValueError('Native candidate/prediction count differs')
-                np.savez_compressed(args.output/f'{model}_{seed}.npz', q=q, y=y, predictions=score)
-                row = dict(dataset=args.dataset, model=model, seed=seed, **evaluate(y, score))
-                report.append(row)
-                print(json.dumps(row), flush=True)
-        write_json(args.output/'metrics.json', report)
-        return
     from data.prepare import geometry, evaluation_labels
     from train import roles_for, fit_model
     from models import network
     from evaluate import evaluate
+    from historical_components.generators import create_generator
+    from historical_components.encoders import ComponentPreprocessor
     import torch
     network.DEVICE = torch.device(args.device)
     with np.load(ROOT/'data'/args.dataset/'candidates.npz', allow_pickle=False) as z:
         q = {'fit': z['train_q'].copy(), 'target': z['target_q'].copy()}
         train_y = z['train_y'].copy()
-    components, masks = None, ()
-    if mode == 'component_joint':
-        from historical_components.generators import create_generator
-        from historical_components.encoders import ComponentPreprocessor
-        if cfg.get('component_generator_config', {}).get('recipe_policy', 'frozen_fit') != 'frozen_fit':
-            raise ValueError('Formal component_joint requires frozen_fit; original_stage is for separate H audit')
-        batches = create_generator(cfg['component_generator'], cfg.get('component_generator_config', {})).generate(output_dir=args.output/'components')
-        names = list(batches['fit'].names)
-        for role in ('fit', 'target'):
-            if list(batches[role].names) != names:
-                raise ValueError('Component names/order differ across origins')
-            np.testing.assert_array_equal(q[role], batches[role].q)
-        processor = ComponentPreprocessor(names)
-        if list(batches['fit'].mask_indices) != processor.mask_indices or list(batches['target'].mask_indices) != processor.mask_indices:
+    generator = create_generator(cfg['component_generator'], cfg.get('component_generator_config', {}))
+    batches = generator.generate(output_dir=args.output/'components')
+    processor = ComponentPreprocessor(list(batches['fit'].names))
+    for role in q:
+        if list(batches[role].names) != processor.names:
+            raise ValueError('Component names/order differ across origins')
+        np.testing.assert_array_equal(q[role], batches[role].q)
+        if list(batches[role].mask_indices) != processor.mask_indices:
             raise ValueError('Component activity mask names/indices must agree at both origins')
-        processor.fit(batches['fit'].values)
-        components = {r: processor.transform(batches[r].values) for r in q}
-        masks = batches['fit'].mask_indices
-        write_json(args.output/'component_preprocessing.json', processor.state_dict())
+    processor.fit(batches['fit'].values)
+    components = {r: processor.transform(batches[r].values) for r in q}
+    write_json(args.output/'component_preprocessing.json', processor.state_dict())
     for model in args.models:
         structure, rw = geometry(args.dataset, model, network.DEVICE)
-        roles = roles_for(model, structure, rw, q, components, masks)
+        roles = roles_for(model, structure, rw, q, components, processor.mask_indices)
         for seed in ([args.seed] if args.seed is not None else cfg['models'][model]['seeds']):
-            net, score = fit_model(model, roles, train_y, cfg['models'][model], seed, mode, args.device)
+            net, score = fit_model(model, roles, train_y, cfg['models'][model], seed, device=args.device)
 
             y = evaluation_labels(args.dataset, q['target'])
             probability = torch.sigmoid(torch.from_numpy(score)).numpy()
@@ -99,18 +77,17 @@ def existing(args):
                                 logits=score, probabilities=probability, predictions=score)
             torch.save(net.state_dict(), args.output/f'{model}_{seed}.pt')
             write_json(args.output/f'{model}_{seed}_training.json', net.training_history)
-            row = dict(dataset=args.dataset, model=model, seed=seed, mode=mode, **evaluate(y, score))
+            row = dict(dataset=args.dataset, model=model, seed=seed, mode='component_joint', **evaluate(y, score))
             report.append(row)
             print(json.dumps(row), flush=True)
     write_json(args.output/'metrics.json', report)
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description='Train with structural and historical (H) components.', allow_abbrev=False)
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument('--dataset', help='One of the eight original dataset names')
     source.add_argument('--config', type=Path, help='Explicit configuration for a new dataset')
     p.add_argument('--input', type=Path, help='Override new-dataset events path')
-    p.add_argument('--mode', choices=['component_joint', 'structure_only'])
     p.add_argument('--model', choices=['dual', 'mlshol', 'both'], default='both')
     p.add_argument('--seed', type=int)
     p.add_argument('--epochs', type=int, help='Override downstream training epochs for bundled datasets only')

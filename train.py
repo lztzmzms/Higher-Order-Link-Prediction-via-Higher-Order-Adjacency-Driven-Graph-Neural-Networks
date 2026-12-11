@@ -22,15 +22,21 @@ def optimizer(net, cfg):
         dict(params=[p for p in core if p.requires_grad], lr=cfg['lr'] * cfg['structure_lr_ratio']),
     ], weight_decay=cfg['weight_decay'])
 
-def roles_for(model, structure, rw, q, components=None, mask_indices=()):
+def roles_for(model, structure, rw, q, components, mask_indices=()):
     roles = {}
     for role in ('fit', 'target'):
-        roles[role] = dict(q=q[role], rw=rw[role],
+        if components is None or role not in components:
+            raise ValueError(f'Missing historical components for {role} candidates')
+        x = torch.as_tensor(components[role], dtype=torch.float64, device=network.DEVICE)
+        if x.ndim != 2 or x.shape[0] != len(q[role]) or x.shape[1] == 0:
+            raise ValueError(f'Expected a nonempty historical feature vector per {role} candidate')
+        if not torch.isfinite(x).all():
+            raise ValueError(f'Historical components for {role} candidates must be finite')
+        roles[role] = dict(q=q[role], rw=rw[role], x=x, component_masks=list(mask_indices),
                            block=structure[role] if model == 'Dual-Mapping' else {'rw': rw[role]},
                            complexes=None if model == 'Dual-Mapping' else structure[role])
-        if components is not None:
-            roles[role].update(x=torch.as_tensor(components[role], dtype=torch.float64, device=network.DEVICE),
-                               component_masks=list(mask_indices))
+    if roles['fit']['x'].shape[1] != roles['target']['x'].shape[1]:
+        raise ValueError('Historical component widths must match across prediction origins')
     return roles
 
 def update(net, opt, role, labels):
@@ -96,14 +102,11 @@ def predict(net, role):
         raise FloatingPointError('Nonfinite predictions')
     return score
 
-def fit_model(model, roles, labels, cfg, seed, mode='component_joint', device='cpu'):
+def fit_model(model, roles, labels, cfg, seed, *, device='cpu'):
     from models.singleton_batchnorm import install
     network.DEVICE = torch.device(device)
     seed_everything(seed)
-    if mode not in ('component_joint', 'structure_only'):
-        raise ValueError(f'Unsupported prediction mode: {mode}')
-    net = (network.Network(model, roles['fit'], cfg) if mode == 'component_joint'
-           else network.StructureNetwork(model, roles['fit'], cfg))
+    net = network.Network(model, roles['fit'], cfg)
     opt = optimizer(net, cfg)
     _, restore = install()
     try:
