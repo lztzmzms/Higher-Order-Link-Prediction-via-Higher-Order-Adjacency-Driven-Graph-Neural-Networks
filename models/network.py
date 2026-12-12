@@ -1,10 +1,9 @@
-import numpy as np
 import torch
 from torch import nn
 from models import dual
 from mp.models import SparseSIN
 from simplicial_complex.data_loading import DataLoader
-from historical_components.encoders.positive import PositiveComponentEncoder, JointHead
+from models.components import PositiveComponentEncoder, JointHead
 
 DEVICE = torch.device('cpu')
 

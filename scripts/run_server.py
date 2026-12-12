@@ -60,9 +60,9 @@ def file_hash(path):
 
 
 def source_hashes():
-    paths = {ROOT/name for name in ('run.py', 'train.py', 'evaluate.py', 'requirements.txt',
+    paths = {ROOT/name for name in ('run.py', 'train.py', 'evaluate.py', 'requirements.txt', 'SOURCE_MANIFEST.json',
                                    'scripts/run_server.py')}
-    for folder in ('configs', 'data', 'features', 'historical_components', 'models', 'mp',
+    for folder in ('configs', 'data', 'features', 'models', 'mp',
                    'pipelines', 'simplicial_complex', 'torch_scatter'):
         paths.update(p for p in (ROOT/folder).rglob('*') if p.is_file()
                      and p.suffix in ('.py', '.json', '.npz', '.zip')

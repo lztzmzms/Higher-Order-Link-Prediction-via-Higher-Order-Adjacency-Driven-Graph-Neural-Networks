@@ -46,8 +46,7 @@ def existing(args):
     from train import roles_for, fit_model
     from models import network
     from evaluate import evaluate
-    from historical_components.generators import create_generator
-    from historical_components.encoders import ComponentPreprocessor
+    from models.components import ComponentPreprocessor, create_generator
     import torch
     network.DEVICE = torch.device(args.device)
     with np.load(ROOT/'data'/args.dataset/'candidates.npz', allow_pickle=False) as z:

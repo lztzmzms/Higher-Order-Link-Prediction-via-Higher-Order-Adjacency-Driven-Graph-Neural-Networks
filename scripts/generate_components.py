@@ -10,7 +10,7 @@ def main():
     a = p.parse_args()
     if a.output.exists():
         p.error('Output must be a new directory')
-    from historical_components.generators import create_generator
+    from models.components import create_generator
     create_generator(a.dataset).generate(output_dir=a.output)
 
 if __name__ == '__main__':

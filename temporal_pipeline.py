@@ -1,7 +1,6 @@
 import importlib
 import json
 from itertools import combinations
-from pathlib import Path
 import networkx as nx
 import numpy as np
 import torch
@@ -81,9 +80,7 @@ def run(args):
         validate_candidates(prefixes[role], q[role])
         if not len(q[role]):
             raise ValueError(f'No open-triangle candidates at {role} origin')
-    from historical_components.encoders import ComponentPreprocessor
-    from historical_components.generators import create_generator
-    from historical_components.interfaces import CandidateContext
+    from models.components import CandidateContext, ComponentPreprocessor, create_generator
     generator = create_generator(generator_name, cfg.get('component_generator_config', {}))
     batches = {}
     for role, boundary in (('fit', fit), ('target', cut)):

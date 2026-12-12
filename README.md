@@ -14,8 +14,7 @@ The bundled datasets are email-Enron, email-Eu, contact-high-school,
 contact-primary-school, tags-ask-ubuntu, tags-math-sx, NDC-substances,
 and threads-math-sx. Dual-Mapping and MLSHoL both require a historical (H)
 branch. For NDC-substances and threads-math-sx, this branch uses the two
-HistoryNet outputs. The corresponding Table 3 results came from the earlier
-native models.
+HistoryNet outputs.
 
 ```sh
 python run.py --dataset email-Enron --model both --device auto --output outputs/enron
